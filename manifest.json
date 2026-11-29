@@ -1,0 +1,18 @@
+
+{
+  "name": "POOLROOMS 3D",
+  "short_name": "Poolrooms",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#071719",
+  "theme_color": "#087f83",
+  "orientation": "landscape",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
