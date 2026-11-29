@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#07191b"><link rel="manifest" href="manifest.json">
+<title>POOLROOMS 3D</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#02090b;color:#e8ffff;font-family:Arial,sans-serif;touch-action:none}
+canvas{display:block;position:fixed;inset:0}
+#hud{position:fixed;z-index:4;top:12px;left:14px;right:14px;display:flex;justify-content:space-between;text-shadow:0 2px 7px #000;pointer-events:none;font-size:14px}
+#hud strong{font-size:17px;letter-spacing:2px}#oxygen{width:94px;height:5px;background:#ffffff44;margin-top:6px;border-radius:9px;overflow:hidden}#bar{height:100%;width:100%;background:#a8e7e7}
+#hint{position:fixed;z-index:4;bottom:145px;left:12px;right:12px;text-align:center;font-size:12px;color:#d5e8e8;text-shadow:0 2px 7px #000;pointer-events:none}
+#controls{position:fixed;z-index:5;bottom:18px;left:0;right:0;display:flex;justify-content:space-between;align-items:end;padding:0 18px}
+.pad{display:grid;grid-template-columns:48px 48px 48px;grid-template-rows:48px 48px;gap:5px}
+.ctrl,#dive{border:1px solid #c9eeee66;background:#09272bd9;color:#efffff;border-radius:13px;font-size:22px;touch-action:none;box-shadow:0 2px 12px #0008}
+#look{width:104px;height:104px;border-radius:50%;border:1px solid #c9eeee66;background:#09272b88;color:#eaffff;font-size:11px;touch-action:none}
+#dive{position:fixed;right:18px;bottom:142px;z-index:5;padding:11px 14px;font-size:13px}
+#start{position:fixed;inset:0;z-index:10;background:radial-gradient(ellipse at 50% 55%,#164247aa,#02090bf2 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:26px}
+#start h1{font-size:34px;letter-spacing:5px;margin:0 0 8px;text-shadow:0 0 22px #8de1e1}
+#start p{max-width:330px;color:#c1d7d8;line-height:1.5;font-size:14px}
+#play{border:1px solid #b8e6e6;background:#c7eeee;color:#062023;border-radius:10px;padding:14px 28px;font-size:16px;font-weight:bold}
+@media(orientation:portrait){#controls{padding:0 12px}.pad{grid-template-columns:44px 44px 44px;grid-template-rows:44px 44px}#look{width:96px;height:96px}#hint{bottom:132px}}
+</style></head>
+<body>
+<div id="hud"><div><strong>POOLROOMS 3D</strong><br><span id="level">NIVEL 1 · LA GALERÍA</span></div><div>OXÍGENO<div id="oxygen"><div id="bar"></div></div></div></div>
+<div id="hint">Explora los pasillos inundados y encuentra el arco de salida</div>
+<button id="dive">SUMERGIRSE</button>
+<div id="controls"><div class="pad">
+<button class="ctrl" style="grid-column:2" data-k="w">▲</button><button class="ctrl" style="grid-column:1" data-k="a">◀</button><button class="ctrl" style="grid-column:2" data-k="s">▼</button><button class="ctrl" style="grid-column:3" data-k="d">▶</button>
+</div><button id="look">DESLIZA<br>PARA MIRAR</button></div>
+<div id="start"><h1>POOLROOMS</h1><div style="letter-spacing:3px;color:#9bcfd0">LA DIMENSIÓN INUNDADA</div><p>Un complejo infinito de piscinas abandonadas. Recorre galerías de azulejos, escucha el eco del agua y busca una salida entre los arcos.</p><button id="play">ENTRAR</button><p><small>Flechas para moverte · Desliza el círculo para mirar · Sumérgete para explorar bajo el agua</small></p></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+let scene,camera,renderer,keys={},yaw=0,pitch=0,level=1,diving=false,oxygen=100,started=false,clock=new THREE.Clock();
+const levelNames=['LA GALERÍA','LAS COLUMNAS','EL LABERINTO','LA CÁMARA PROFUNDA','EL ÚLTIMO ARCO'];
+function tileTexture(base,grout,size=256){
+ const c=document.createElement('canvas');c.width=c.height=size;const x=c.getContext('2d');x.fillStyle=grout;x.fillRect(0,0,size,size);
+ const n=4,step=size/n;
+ for(let y=0;y<n;y++)for(let xx=0;xx<n;xx++){let v=((xx*13+y*7)%9)-4;x.fillStyle=`rgb(${Math.max(0,Math.min(255,base[0]+v))},${Math.max(0,Math.min(255,base[1]+v))},${Math.max(0,Math.min(255,base[2]+v))})`;x.fillRect(xx*step+2,y*step+2,step-4,step-4)}
+ const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(3,3);t.colorSpace=THREE.SRGBColorSpace;return t;
+}
+function makeMat(color,rough=.55,metal=0){return new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal})}
+function addBox(x,y,z,sx,sy,sz,mat){const m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat);m.position.set(x,y,z);scene.add(m);return m}
+function addArch(x,z,side,mat){
+ // Arch frame in a plane parallel to the corridor side wall.
+ const r=1.45,cy=2.05,cz=z;
+ const pts=[];for(let i=0;i<=24;i++){let a=Math.PI*i/24;pts.push(new THREE.Vector3(x,cy+r*Math.sin(a),cz+(side*r*Math.cos(a))))}
+ const curve=new THREE.CatmullRomCurve3(pts);const tube=new THREE.Mesh(new THREE.TubeGeometry(curve,36,.16,8,false),mat);scene.add(tube);
+ addBox(x,cy/2,cz-side*r,.32,cy, .32,mat);addBox(x,cy/2,cz+side*r,.32,cy,.32,mat);
+}
+function buildWorld(){
+ scene=new THREE.Scene();scene.background=new THREE.Color(0x071416);scene.fog=new THREE.FogExp2(0x071416,.027);
+ camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,.08,100);camera.position.set(0,1.65,12);
+ renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;document.body.appendChild(renderer.domElement);
+ const wallTex=tileTexture([190,197,190],'#263638'),floorTex=tileTexture([142,158,154],'#253638'),darkTile=tileTexture([75,94,91],'#17282a');
+ const wall=new THREE.MeshStandardMaterial({map:wallTex,roughness:.68}),floor=new THREE.MeshStandardMaterial({map:floorTex,roughness:.48}),deep=new THREE.MeshStandardMaterial({map:darkTile,roughness:.6}),trim=makeMat(0x172b2c,.45),ceiling=makeMat(0x596765,.8);
+ const water=new THREE.MeshPhysicalMaterial({color:0x4a9290,metalness:.28,roughness:.16,transparent:true,opacity:.78,clearcoat:1,clearcoatRoughness:.08});
+ // Pool basin and water
+ addBox(0,-.35,0,17,.7,58,deep);
+ addBox(0,.015,0,16.5,.08,57,floor);
+ const surface=new THREE.Mesh(new THREE.PlaneGeometry(16.2,56,48,120),water);surface.rotation.x=-Math.PI/2;surface.position.y=.20;scene.add(surface);
+ // tiled long side walls and ceiling
+ addBox(-8.35,2.85,0,.55,5.7,58,wall);addBox(8.35,2.85,0,.55,5.7,58,wall);
+ addBox(0,5.8,0,17,.35,58,ceiling);
+ // base strips
+ addBox(-8.02,.45,0,.12,.35,57,trim);addBox(8.02,.45,0,.12,.35,57,trim);
+ // repeated dark lower tile bands
+ addBox(-8.03,.85,0,.08,.45,57,deep);addBox(8.03,.85,0,.08,.45,57,deep);
+ // Arch openings are built as tiled piers and curved trim, with dark passage recesses.
+ const archMat=makeMat(0xd0d7d0,.65);
+ for(let side of [-1,1]){
+  for(let z=-23;z<=21;z+=7.3){
+   addBox(side*7.96,2.0,z-1.95,.22,4,3.25,wall);
+   addBox(side*7.96,2.0,z+1.95,.22,4,3.25,wall);
+   addBox(side*7.96,5.05,z,.24,1.5,4.2,wall);
+   addArch(side*7.78,z,1,archMat);
+   // dark side chamber glimpsed through the arch
+   addBox(side*10.8,2.8,z,5,.12,5,floor);
+   addBox(side*13.2,3.0,z, .25,6,5,deep);
+  }
+ }
+ // Far end wall with a glowing doorway
+ addBox(0,2.85,-28,17,.35,.5,wall);addBox(-7.7,2.85,-28,.5,5.7,.5,wall);addBox(7.7,2.85,-28,.5,5.7,.5,wall);
+ const exitGlow=new THREE.MeshStandardMaterial({color:0xb8eeee,emissive:0x6acaca,emissiveIntensity:1.4});
+ addBox(0,2.1,-27.72,2.5,4.2,.12,exitGlow);
+ // Ceiling light panels and cold pools of light
+ for(let z=23;z>=-23;z-=5.7){
+  addBox(0,5.57,z,1.9,.08,.72,makeMat(0xdce9e5,.25));
+  const l=new THREE.PointLight(0xb9e6e4,level===1?22:16,13,2);l.position.set(0,5.05,z);scene.add(l);
+  for(let side of [-1,1]){const glow=new THREE.PointLight(0x4a9c9b,4,7,2);glow.position.set(side*7.2,2.6,z);scene.add(glow)}
+ }
+ // subtle ripples around columns and pool edges
+ for(let i=0;i<9;i++){let ring=new THREE.Mesh(new THREE.RingGeometry(.35,.39,48),new THREE.MeshBasicMaterial({color:0x9bd5d1,transparent:true,opacity:.12,side:THREE.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.set((i%2?1:-1)*6.5,.26,-22+i*5);scene.add(ring)}
+ scene.add(new THREE.HemisphereLight(0x9ebbbb,0x101d20,.65));
+ const ambient=new THREE.AmbientLight(0x6d8988,.35);scene.add(ambient);
+}
+function resetWorld(){while(scene) {scene.traverse(o=>{if(o.geometry)o.geometry.dispose()});break;}if(renderer){document.body.removeChild(renderer.domElement);renderer.dispose()}buildWorld();camera.position.set(0,1.65,12);yaw=0;pitch=0}
+function advance(){level++;if(level>5){level=1;alert('Has atravesado los cinco sectores. La dimensión vuelve a cambiar.')}document.getElementById('level').textContent='NIVEL '+level+' · '+levelNames[level-1];resetWorld();oxygen=100;diving=false}
+function animate(){requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.04);if(started&&camera){let speed=(diving?1.6:3.2)*dt;let f=(keys.w?1:0)-(keys.s?1:0),s=(keys.d?1:0)-(keys.a?1:0);camera.position.x+=Math.sin(yaw)*f*speed+Math.cos(yaw)*s*speed;camera.position.z-=Math.cos(yaw)*f*speed-Math.sin(yaw)*s*speed;camera.position.x=Math.max(-7.1,Math.min(7.1,camera.position.x));camera.position.z=Math.max(-27,Math.min(27,camera.position.z));camera.position.y=diving?.95:1.65;camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;
+ if(diving){oxygen-=dt*7;if(oxygen<=0){diving=false;oxygen=100;camera.position.y=1.65}}else oxygen=Math.min(100,oxygen+dt*3);document.getElementById('bar').style.width=oxygen+'%';if(camera.position.z< -25.8)advance();}
+ if(renderer&&scene)renderer.render(scene,camera)}
+buildWorld();animate();
+document.getElementById('play').onclick=()=>{started=true;document.getElementById('start').style.display='none'};
+document.querySelectorAll('[data-k]').forEach(b=>{let k=b.dataset.k;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+document.getElementById('dive').onclick=()=>{diving=!diving};
+let look=document.getElementById('look'),last=null;look.addEventListener('pointerdown',e=>{last=[e.clientX,e.clientY];look.setPointerCapture(e.pointerId)});look.addEventListener('pointermove',e=>{if(!last)return;let dx=e.clientX-last[0],dy=e.clientY-last[1];yaw-=dx*.008;pitch=Math.max(-.9,Math.min(.9,pitch-dy*.007));last=[e.clientX,e.clientY]});['pointerup','pointercancel'].forEach(ev=>look.addEventListener(ev,()=>last=null));
+addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+addEventListener('resize',()=>{if(camera&&renderer){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}});
+if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+</script></body></html>
