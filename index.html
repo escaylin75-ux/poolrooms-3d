@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#087f83"><link rel="manifest" href="manifest.json">
+<title>POOLROOMS 3D</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#071719;color:#eaffff;font:16px Arial;overflow:hidden}
+#hud{position:fixed;z-index:5;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;pointer-events:none;text-shadow:0 2px 5px #000}
+#hint{position:fixed;z-index:5;bottom:125px;left:0;right:0;text-align:center;font-size:13px;text-shadow:0 2px 5px #000;pointer-events:none}
+#controls{position:fixed;z-index:6;bottom:18px;left:0;right:0;display:flex;justify-content:space-between;padding:0 18px;align-items:end}
+.pad{display:grid;grid-template-columns:52px 52px 52px;grid-template-rows:52px 52px;gap:5px}.ctrl{border:1px solid #b5ffff88;background:#0b5358bb;color:white;border-radius:14px;font-size:23px;touch-action:none}
+#look{width:105px;height:105px;border-radius:50%;background:#0b535855;border:1px solid #b5ffff66;color:#dfffff;font-size:12px}
+#dive{position:fixed;right:20px;bottom:145px;z-index:6;padding:12px 16px;border-radius:12px;background:#0b5358dd;color:white;border:1px solid #b5ffff88}
+#start{position:fixed;inset:0;z-index:10;background:linear-gradient(#063b43dd,#031416ee),radial-gradient(ellipse at center,#39b7b2,#031416);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:25px}
+#start h1{letter-spacing:5px;font-size:34px;margin:0 0 8px}#start p{max-width:340px;line-height:1.5;color:#c5eeee}
+#play{background:#a4f3e9;color:#073338;border:0;border-radius:12px;padding:14px 28px;font-weight:bold;font-size:17px}
+#oxygen{height:6px;width:100px;background:#ffffff55;border-radius:9px;overflow:hidden;margin-top:5px}#bar{height:100%;width:100%;background:#a4fff0}
+</style></head><body>
+<div id="hud"><div>POOLROOMS 3D<br><small id="level">Nivel 1 · Vestíbulo</small></div><div>OXÍGENO<div id="oxygen"><div id="bar"></div></div></div></div>
+<div id="hint">Explora el lugar y encuentra la salida luminosa</div>
+<button id="dive">SUMERGIRSE</button>
+<div id="controls">
+<div class="pad">
+<button class="ctrl" style="grid-column:2" data-k="w">▲</button>
+<button class="ctrl" style="grid-column:1" data-k="a">◀</button>
+<button class="ctrl" style="grid-column:2" data-k="s">▼</button>
+<button class="ctrl" style="grid-column:3" data-k="d">▶</button>
+</div><button id="look">DESLIZA<br>PARA MIRAR</button></div>
+<div id="start"><h1>POOLROOMS</h1><div>3D · DIMENSIÓN ACUÁTICA</div><p>Explora piscinas infinitas, pasillos de azulejos y salas ocultas. Encuentra la salida para avanzar de nivel.</p><button id="play">ENTRAR AL JUEGO</button><p><small>Usa las flechas para caminar y desliza a la derecha para mirar.</small></p></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+let scene,camera,renderer,keys={},yaw=0,pitch=0,level=1,diving=false,oxygen=100,started=false;
+const names=['Vestíbulo','Galería azul','Las columnas','La piscina profunda','El umbral'];
+function build(){
+scene=new THREE.Scene();scene.background=new THREE.Color(0x8ac9c7);scene.fog=new THREE.Fog(0x8ac9c7,15,48);
+camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,.1,100);camera.position.set(0,1.7,7);
+renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));document.body.appendChild(renderer.domElement);renderer.domElement.style.position='fixed';renderer.domElement.style.inset='0';
+scene.add(new THREE.HemisphereLight(0xd8ffff,0x27565b,2));
+let light=new THREE.PointLight(0xe6ffff,35,30);light.position.set(0,4,0);scene.add(light);
+const tile=new THREE.MeshStandardMaterial({color:0x69b9b5,roughness:.28,metalness:.05}), dark=new THREE.MeshStandardMaterial({color:0x327e80,roughness:.3}), water=new THREE.MeshStandardMaterial({color:0x1b9fa2,transparent:true,opacity:.54,roughness:.12,metalness:.18}),white=new THREE.MeshStandardMaterial({color:0xd5ffff,emissive:0x7acccc,emissiveIntensity:.4});
+function box(x,y,z,sx,sy,sz,mat){let m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat);m.position.set(x,y,z);scene.add(m);return m}
+box(0,-.22,0,18,.4,42,dark);box(0,6,0,18,.4,42,tile);box(-9,2.9,0,.35,6,42,tile);box(9,2.9,0,.35,6,42,tile);
+for(let z=-18;z<=18;z+=6){box(0,.02,z,17,.08,5.7,water);box(-5,3,z,1,6,1,dark);box(5,3,z,1,6,1,dark);box(0,5.65,z,5,.12,.18,white)}
+// side arches / rooms
+for(let i=0;i<5;i++){let z=-16+i*8;box(-6,2.9,z,5.5,5.8,.25,tile);box(-6,1.3,z,5.2,2.8,.3,dark);box(-6,4.8,z,5.2,2,.3,tile)}
+// exit glow
+let exit=box(0,2.2,-19,3.5,4,.25,white);exit.material=white;
+for(let i=0;i<12;i++){let p=new THREE.PointLight(0xb5ffff,8,8);p.position.set(i%2?6:-6,5,-17+i*3);scene.add(p)}
+}
+function nextLevel(){level++;if(level>5){level=1;alert('¡Has completado los 5 niveles! La exploración vuelve a comenzar.')}document.getElementById('level').textContent='Nivel '+level+' · '+names[level-1];camera.position.set(0,1.7,7);yaw=0;oxygen=100}
+function animate(){requestAnimationFrame(animate);if(started){let speed=diving?.055:.095;let forward=(keys.w?1:0)-(keys.s?1:0),side=(keys.d?1:0)-(keys.a?1:0);camera.position.x+=Math.sin(yaw)*forward*speed+Math.cos(yaw)*side*speed;camera.position.z-=Math.cos(yaw)*forward*speed-Math.sin(yaw)*side*speed;camera.position.x=Math.max(-7.8,Math.min(7.8,camera.position.x));camera.position.z=Math.max(-19,Math.min(19,camera.position.z));camera.position.y=diving?1.0:1.7;if(diving){oxygen-=.035;if(oxygen<=0){diving=false;oxygen=100;camera.position.y=1.7}}else oxygen=Math.min(100,oxygen+.08);document.getElementById('bar').style.width=oxygen+'%';if(camera.position.z< -17.8)nextLevel();camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;}renderer.render(scene,camera)}
+build();animate();
+document.getElementById('play').onclick=()=>{started=true;document.getElementById('start').style.display='none'};
+document.querySelectorAll('[data-k]').forEach(b=>{let k=b.dataset.k;b.onpointerdown=e=>{e.preventDefault();keys[k]=true};['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+document.getElementById('dive').onclick=()=>diving=!diving;
+let look=document.getElementById('look'),last=null;look.addEventListener('pointerdown',e=>{last=[e.clientX,e.clientY];look.setPointerCapture(e.pointerId)});look.addEventListener('pointermove',e=>{if(!last)return;let dx=e.clientX-last[0],dy=e.clientY-last[1];yaw-=dx*.009;pitch=Math.max(-1,Math.min(1.1,pitch-dy*.008));last=[e.clientX,e.clientY]});look.addEventListener('pointerup',()=>last=null);look.addEventListener('pointercancel',()=>last=null);
+addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js');
+</script></body></html>
